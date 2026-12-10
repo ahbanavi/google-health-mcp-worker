@@ -82,7 +82,8 @@ code. Keep 2FA on that account.
   Health app (formerly the Fitbit app).
 - A personal Google account. With a Google Workspace account, restricted scopes may need your
   admin's approval.
-- A Cloudflare account (the free plan is enough) and Node.js 22.12 or newer (wrangler 4).
+- A Cloudflare account (the free plan is enough) and Node.js 22.23+ or 24.22+, with the
+  [Cloudflare CLI](https://developers.cloudflare.com/cf/) (`npm install --global cf`).
 - A Claude plan with custom connectors. See
   [Anthropic's connector docs](https://support.claude.com/en/articles/11176164-use-connectors-to-extend-claude-s-capabilities).
 
@@ -94,12 +95,12 @@ code. Keep 2FA on that account.
 git clone https://github.com/ahbanavi/google-health-mcp-worker.git
 cd google-health-mcp-worker
 npm ci
-npx wrangler login
-npx wrangler kv namespace create OAUTH_KV   # note the id it prints
-cp wrangler.example.jsonc wrangler.jsonc
+cf auth login
+cf kv namespaces create --title OAUTH_KV   # note the id it prints
+cp cloudflare.config.example.ts cloudflare.config.ts
 ```
 
-In `wrangler.jsonc`, set the KV `id`, and in `MCP_RESOURCE` replace `<your-subdomain>` with your
+In `cloudflare.config.ts`, set the KV `id`, and in `MCP_RESOURCE` replace `<your-subdomain>` with your
 `workers.dev` subdomain. The dashboard shows it under *Workers & Pages*. If you change the Worker
 `name`, change it in `MCP_RESOURCE` too. Your server's URL is
 `https://<name>.<your-subdomain>.workers.dev`.
@@ -123,12 +124,17 @@ Personal mode needs no verification and has no 7-day token expiry. An *External*
 
 ### 3. Set secrets and deploy
 
+The first deploy uploads the three secrets with the Worker, from a file you delete afterwards:
+
 ```bash
-npx wrangler secret put GOOGLE_CLIENT_ID
-npx wrangler secret put GOOGLE_CLIENT_SECRET
-openssl rand -hex 32 | npx wrangler secret put COOKIE_ENCRYPTION_KEY
-npm run deploy
+printf 'GOOGLE_CLIENT_ID=%s\nGOOGLE_CLIENT_SECRET=%s\nCOOKIE_ENCRYPTION_KEY=%s\n' \
+  '<client-id>' '<client-secret>' "$(openssl rand -hex 32)" > .env.secrets
+npm run deploy -- --secrets-file .env.secrets
+rm .env.secrets
 ```
+
+Later deploys keep the secrets: run `npm run deploy` alone. To change one, run
+`cf workers secrets update <SECRET_NAME> --worker <name>`.
 
 ### 4. Connect Claude
 
@@ -160,7 +166,7 @@ redirect URI to `CLAUDE_CALLBACKS` in [`src/policy.ts`](src/policy.ts) and deplo
 | A script gets 403 but curl works | Cloudflare's bot filter on `workers.dev` blocks Python's default `Python-urllib` User-Agent. Send another one. |
 | An MCP client cannot register (`access_denied`) | Its redirect URI is not allowed. See [Using other MCP clients](#using-other-mcp-clients). |
 
-Follow the Worker's log with `npx wrangler tail`.
+Follow the Worker's log with `cf observability tail --worker <name>`.
 
 ## Development
 

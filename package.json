@@ -1,6 +1,6 @@
 {
 	"name": "google-health-mcp-worker",
-	"version": "0.1.0",
+	"version": "0.2.0",
 	"private": true,
 	"description": "Remote MCP server on Cloudflare Workers that gives Claude read-only access to your Google Health (Fitbit, Pixel Watch) data",
 	"license": "MIT",
@@ -8,11 +8,13 @@
 		"type": "git",
 		"url": "git+https://github.com/ahbanavi/google-health-mcp-worker.git"
 	},
+	"type": "module",
 	"scripts": {
-		"deploy": "wrangler deploy",
-		"dev": "wrangler dev",
-		"types": "wrangler types",
-		"type-check": "wrangler types && tsc --noEmit"
+		"dev": "cf dev",
+		"build": "cf build",
+		"deploy": "cf deploy",
+		"types": "cf workers types",
+		"type-check": "cf workers types && tsc --noEmit"
 	},
 	"dependencies": {
 		"@cloudflare/workers-oauth-provider": "^1.2.4",
@@ -22,7 +24,9 @@
 		"zod": "^4.4.3"
 	},
 	"devDependencies": {
+		"@cloudflare/vite-plugin": "^2.0.0",
+		"cf": "^1.0.0",
 		"typescript": "6.0.3",
-		"wrangler": "^4.105.0"
+		"vite": "^8.0.0"
 	}
 }

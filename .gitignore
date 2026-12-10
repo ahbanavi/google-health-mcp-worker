@@ -1,6 +1,11 @@
 node_modules/
+.cloudflare/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+# your deployment's config, copied from cloudflare.config.example.ts
+cloudflare.config.ts
+# left over from Wrangler (v0.1)
 .wrangler/
-.dev.vars
-worker-configuration.d.ts
-# your deployment's config, copied from wrangler.example.jsonc
 wrangler.jsonc
