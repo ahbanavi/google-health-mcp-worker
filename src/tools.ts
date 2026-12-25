@@ -4,6 +4,7 @@ import { getMcpAuthContext } from "agents/mcp/server";
 import { env } from "cloudflare:workers";
 import { z } from "zod";
 import { GoogleGrantRevoked, HealthApi, HealthApiError, type Props, withFreshToken } from "./google";
+import { readTrack, TRACK_COLUMNS } from "./tcx";
 
 // ---------------------------------------------------------------------------
 // Data type registry (developers.google.com/health/data-types), read scopes we request only.
@@ -302,7 +303,8 @@ export function createServer() {
 				"Read-only access to the owner's Google Health data (Fitbit or Pixel Watch, synced through the Google Health app). " +
 				"Dates are civil dates in the owner's local time zone (YYYY-MM-DD); end dates are inclusive. " +
 				"All times in results are local times in that zone (see the profile tool), without an offset. " +
-				"Start with daily_summary for trends, sleep for nights, exercises for workouts, heart_rate for intraday detail, " +
+				"Start with daily_summary for trends, sleep for nights, exercises for workouts, exercise_route for a workout's GPS track, " +
+				"heart_rate for intraday detail, " +
 				"available_data to see which data types exist, and query_data for anything else. " +
 				"Numbers come straight from Google; field names follow the Google Health API v4 schema.",
 		},
@@ -410,7 +412,8 @@ export function createServer() {
 			title: "Workouts",
 			description:
 				"Exercise sessions that started within a date range (max 92 days): type, name, start/end, active duration " +
-				"and metrics summary (heart rate, calories, distance, zones). Set include_splits for splits and events.",
+				"and metrics summary (heart rate, calories, distance, zones). Set include_splits for splits and events. " +
+				"exerciseMetadata.hasGps marks the ones exercise_route has a GPS track for.",
 			inputSchema: z.object({
 				start_date: DATE,
 				end_date: DATE.describe("Inclusive"),
@@ -434,6 +437,52 @@ export function createServer() {
 					return s;
 				});
 				return truncated ? { sessions, truncated } : { sessions };
+			}),
+	);
+
+	server.registerTool(
+		"exercise_route",
+		{
+			title: "Workout GPS track",
+			description:
+				"The GPS track of one workout: local time, latitude, longitude, altitude, cumulative distance and heart rate " +
+				"per point, where recorded. Points are evenly thinned to max_points; total_points says how many were recorded. " +
+				"Only workouts with exerciseMetadata.hasGps in the exercises tool have one.",
+			inputSchema: z.object({
+				start: z
+					.string()
+					.regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?$/, "YYYY-MM-DD or YYYY-MM-DDTHH:MM[:SS]")
+					.describe("The workout's local startTime from the exercises tool, or its date if only one that day has GPS"),
+				max_points: z.number().int().min(2).max(2000).default(200),
+			}),
+			annotations: READ_ONLY,
+		},
+		async ({ start, max_points }) =>
+			run(async (api) => {
+				const day = start.slice(0, 10);
+				const { points } = await listRange(api, "exercise", day, addDays(day, 1), { maxPoints: 100 });
+				const withGps = points
+					.filter((p) => p.exercise?.exerciseMetadata?.hasGps)
+					.map((p) => ({ raw: p, workout: unwrap(p) }));
+				// Local times are shown without ":00" seconds, so compare them that way.
+				const wanted = start.length === 19 ? start.replace(/:00$/, "") : start;
+				const found = withGps.filter(({ workout }) => String(workout.interval?.startTime).startsWith(wanted));
+				if (found.length !== 1) {
+					const list = withGps.map(({ workout }) => `${workout.interval?.startTime} ${workout.displayName || ""}`.trim());
+					throw new UserError(
+						`${found.length || "No"} workouts with GPS match ${start}. With GPS on ${day}: ${list.join(", ") || "none"}`,
+					);
+				}
+				const { raw, workout } = found[0];
+				const name = raw.dataPointName || raw.name;
+				if (!name) throw new UserError("Google gave no id for this workout, so its route cannot be exported");
+				const { total, rows } = readTrack(await api.exportTcx(name), max_points);
+				const offset = raw.exercise.interval?.startUtcOffset;
+				for (const r of rows) if (r[0]) r[0] = toLocal(r[0], offset);
+				delete workout.splits;
+				delete workout.splitSummaries;
+				delete workout.exerciseEvents;
+				return { workout, total_points: total, columns: TRACK_COLUMNS, points: rows };
 			}),
 	);
 

@@ -44,6 +44,7 @@ settings), end dates are inclusive, and results show local times.
 | `daily_summary` | per day: steps, distance, floors, calories, active minutes, active zone minutes, heart rate min/avg/max, resting HR, HRV, SpO2, respiratory rate, sleep skin temperature, VO2 max | 31 days |
 | `sleep` | sleep sessions with summary and stage totals; `include_stages` adds the timeline | 62 days |
 | `exercises` | workouts with metrics summary; `include_splits` adds splits and events | 92 days |
+| `exercise_route` | one workout's GPS track: time, latitude, longitude, altitude, distance and heart rate per point, thinned to `max_points` (200 by default) | one workout |
 | `heart_rate` | heart rate min/avg/max per window between two local times | 7 days |
 | `available_data` | which data types have data in the last N days, and the newest point | 365 days |
 | `profile` | profile (age, stride) and settings (time zone, units) | |
@@ -69,7 +70,9 @@ int64 strings become numbers and floats are rounded. A night of sleep without st
   tokens inside each grant are encrypted with a key only the holder of Claude's token can unwrap,
   so a copy of KV alone cannot read them.
 - **What others see.** Requests pass through Cloudflare's network. Whatever Claude reads becomes
-  part of your chat, under your Claude privacy settings.
+  part of your chat, under your Claude privacy settings. A GPS track shows where you live if you
+  start from home. To keep routes out, untick the location scope at sign-in: only
+  `exercise_route` needs it.
 - **Kill switch.** Remove the app at [myaccount.google.com/connections](https://myaccount.google.com/connections)
   to cut off every token at once.
 
@@ -160,6 +163,8 @@ redirect URI to `CLAUDE_CALLBACKS` in [`src/policy.ts`](src/policy.ts) and deplo
 | Symptom | Cause and fix |
 |---|---|
 | Claude says Google refused a read with 403 | A scope was unticked at sign-in. Reconnect and keep every box ticked. |
+| Only `exercise_route` gets the 403 | The sign-in predates v0.3.0, which added the location scope. Disconnect the connector and connect it again. |
+| A workout has no GPS track | A band without its own GPS, such as the Fitbit Air, records one only when you start the workout in the Google Health app with your phone on you. |
 | A tool returns nothing for a time the watch was worn | Data reaches Google only after the Google Health app syncs. Open the app, sync, ask again. |
 | "This server belongs to another Google account." | The Worker is pinned to the first account that signed in. To re-pin, delete the `owner:google-sub` key from the KV namespace. |
 | "Google returned no refresh token" | Remove the app at myaccount.google.com/connections and connect again. |

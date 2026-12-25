@@ -4,6 +4,7 @@
 
 export const HEALTH_SCOPES = [
 	"https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly",
+	"https://www.googleapis.com/auth/googlehealth.location.readonly", // GPS routes (exportExerciseTcx)
 	"https://www.googleapis.com/auth/googlehealth.health_metrics_and_measurements.readonly",
 	"https://www.googleapis.com/auth/googlehealth.sleep.readonly",
 	"https://www.googleapis.com/auth/googlehealth.nutrition.readonly",
@@ -113,7 +114,12 @@ export class HealthApiError extends Error {
 export class HealthApi {
 	constructor(private token: string) {}
 
-	private async call(method: "GET" | "POST", path: string, query?: Record<string, string | undefined>, body?: unknown) {
+	private async send(
+		method: "GET" | "POST",
+		path: string,
+		query?: Record<string, string | undefined>,
+		body?: unknown,
+	): Promise<string> {
 		const u = new URL(path, HEALTH_BASE);
 		for (const [k, v] of Object.entries(query || {})) if (v !== undefined && v !== "") u.searchParams.set(k, v);
 		const resp = await fetch(u.href, {
@@ -125,18 +131,16 @@ export class HealthApi {
 			body: body ? JSON.stringify(body) : undefined,
 		});
 		const text = await resp.text();
-		let json: any = {};
-		try {
-			json = text ? JSON.parse(text) : {};
-		} catch {
-			json = { raw: text.slice(0, 500) };
-		}
 		if (!resp.ok) {
-			const e = json.error || {};
+			const e = parseJson(text).error || {};
 			const reason = e.status || e.details?.[0]?.reason || String(resp.status);
 			throw new HealthApiError(resp.status, reason, `${resp.status} ${reason}: ${e.message || text.slice(0, 300)}`);
 		}
-		return json;
+		return text;
+	}
+
+	private async call(method: "GET" | "POST", path: string, query?: Record<string, string | undefined>, body?: unknown) {
+		return parseJson(await this.send(method, path, query, body));
 	}
 
 	get(path: string, query?: Record<string, string | undefined>) {
@@ -178,6 +182,11 @@ export class HealthApi {
 		return { points: points.slice(0, maxPoints), truncated };
 	}
 
+	/** dataPoints:exportExerciseTcx: one workout's GPS route as a TCX file. Needs the location scope. */
+	exportTcx(dataPointName: string) {
+		return this.send("GET", `${dataPointName}:exportExerciseTcx`, { alt: "media" });
+	}
+
 	/** dataPoints:dailyRollUp over a civil date range [start, endExclusive). */
 	async dailyRollUp(dataType: string, start: string, endExclusive: string) {
 		const r = await this.post(`users/me/dataTypes/${dataType}/dataPoints:dailyRollUp`, {
@@ -203,6 +212,14 @@ export class HealthApi {
 			pageToken = r.nextPageToken;
 		} while (pageToken && out.length < 20000);
 		return out;
+	}
+}
+
+function parseJson(text: string): any {
+	try {
+		return text ? JSON.parse(text) : {};
+	} catch {
+		return { raw: text.slice(0, 500) };
 	}
 }
 
